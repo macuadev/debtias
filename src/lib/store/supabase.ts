@@ -4,19 +4,25 @@ import type {
   Month,
   MonthItem,
   NotificationPrefs,
+  ProjectionPlanRecord,
   PushSubscriptionRecord,
 } from "@/lib/types";
 import { monthLabel, recalculateMonthTotals } from "@/lib/money";
+import {
+  currentYearMonth,
+  emptyProjectionPlan,
+  nextYearMonth,
+  projectNextMonth,
+  debtKey,
+  type HistorySpend,
+  type ProjectionPlan,
+} from "@/lib/projection";
 import { getSessionUser } from "@/lib/auth/session";
 
 async function userId(): Promise<string> {
   const session = await getSessionUser();
   if (!session) throw new Error("No autorizado");
   return session.id;
-}
-
-function currentYearMonth(now = new Date()) {
-  return { year: now.getFullYear(), month: now.getMonth() + 1 };
 }
 
 async function refreshMonth(monthId: string, user: string) {
@@ -110,6 +116,91 @@ export const supabaseStore = {
     if (!m) return { month: null, items: [] as MonthItem[] };
     const { data: items } = await admin.from("month_items").select("*").eq("month_id", m.id);
     return { month: m as Month, items: (items || []) as MonthItem[] };
+  },
+
+  async getProjection(ref?: { year: number; month: number }) {
+    const uid = await userId();
+    const current = ref ?? currentYearMonth();
+    const target = nextYearMonth(current.year, current.month);
+    const [{ month: currentMonth, items: currentItems }, { month: nextMonth }] = await Promise.all([
+      this.getMonthDetail(current.year, current.month),
+      this.getMonthDetail(target.year, target.month),
+    ]);
+
+    const admin = createAdminClient();
+    const { data: stored, error } = await admin
+      .from("projection_plans")
+      .select("*")
+      .eq("user_id", uid)
+      .eq("target_year", target.year)
+      .eq("target_month", target.month)
+      .maybeSingle();
+
+    const row = error ? null : (stored as ProjectionPlanRecord | null);
+    const plan: ProjectionPlan = row
+      ? {
+          targetYear: row.target_year,
+          targetMonth: row.target_month,
+          incomeSalary: row.income_salary,
+          incomeExtra: Number(row.income_extra || 0),
+          loans: row.loans || {},
+          savingsMonthly: Number(row.savings_monthly || 0),
+          spendingMonthly: row.spending_monthly == null ? null : Number(row.spending_monthly),
+        }
+      : emptyProjectionPlan(target.year, target.month);
+
+    const { data: priorMonths } = await admin
+      .from("months")
+      .select("id, year, month")
+      .eq("user_id", uid)
+      .or(`year.lt.${current.year},and(year.eq.${current.year},month.lt.${current.month})`);
+    const history: HistorySpend[] = [];
+    for (const month of priorMonths || []) {
+      const { data: rows } = await admin.from("month_items").select("*").eq("month_id", month.id);
+      for (const item of (rows || []) as MonthItem[]) {
+        history.push({
+          year: month.year,
+          month: month.month,
+          debtKey: debtKey(item),
+          name: item.name,
+          monthlyAmount: Number(item.monthly_amount) || 0,
+          paidAmount: Number(item.paid_amount) || 0,
+        });
+      }
+    }
+
+    return {
+      currentMonth,
+      currentItems,
+      nextMonth,
+      plan,
+      history,
+      projection: projectNextMonth({ currentMonth, currentItems, nextMonth, plan, history }),
+    };
+  },
+
+  async saveProjectionPlan(plan: ProjectionPlan) {
+    const uid = await userId();
+    const admin = createAdminClient();
+    const { error } = await admin.from("projection_plans").upsert(
+      {
+        user_id: uid,
+        target_year: plan.targetYear,
+        target_month: plan.targetMonth,
+        income_salary: plan.incomeSalary,
+        income_extra: plan.incomeExtra,
+        loans: plan.loans,
+        savings_monthly: plan.savingsMonthly ?? 0,
+        spending_monthly: plan.spendingMonthly ?? null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,target_year,target_month" },
+    );
+    if (error) throw new Error(error.message);
+    return this.getProjection({
+      year: plan.targetMonth === 1 ? plan.targetYear - 1 : plan.targetYear,
+      month: plan.targetMonth === 1 ? 12 : plan.targetMonth - 1,
+    });
   },
 
   async updateSalary(year: number, month: number, salary: number) {

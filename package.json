@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test src/lib/projection.test.ts",
+    "seed:demo": "tsx scripts/seed-demo-december.ts",
     "import:excel": "tsx scripts/import-excel.ts",
     "push:supabase": "tsx scripts/push-to-supabase.ts",
     "reminders": "tsx -e \"import('./src/lib/notifications/send').then(m=>m.runDailyReminders().then(console.log))\""

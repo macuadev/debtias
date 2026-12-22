@@ -25,6 +25,26 @@ export default async function DashboardPage() {
         </p>
       </section>
 
+      {summary.toPay <= 0 && summary.items.length > 0 ? (
+        <section className="rounded-2xl bg-[var(--panel)]/80 p-4 ring-1 ring-white/10">
+          <p className="text-sm text-[var(--ok)]">
+            Ya pagaste las deudas de {label}. Podés planificar el mes siguiente.
+          </p>
+          <Link href="/proyeccion" className="mt-2 inline-block text-sm text-[var(--ok)] underline">
+            Ver proyección del próximo mes
+          </Link>
+        </section>
+      ) : (
+        <section className="rounded-2xl bg-[var(--panel)]/80 p-4 ring-1 ring-white/10">
+          <p className="text-sm text-[var(--muted)]">
+            El mes siguiente se proyecta cuando el mes actual queda en saldo cero.
+          </p>
+          <Link href="/proyeccion" className="mt-2 inline-block text-sm text-[var(--ok)] underline">
+            Ver si ya se puede proyectar
+          </Link>
+        </section>
+      )}
+
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard label="Deuda en tarjetas" value={formatGs(summary.cardsDebt)} tone="warn" />
         <StatCard label="A pagar este mes" value={formatGs(summary.toPay)} tone="accent" />

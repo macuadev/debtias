@@ -32,6 +32,7 @@ Abrí [http://localhost:3000](http://localhost:3000)
 
 - **Dashboard:** deuda en tarjetas, a pagar, ya pagado, gasto del mes, neto vs salario, gráfico e historial
 - **Deudas:** editar cuota, registrar pago parcial/total, agregar deudas
+- **Proyección:** mes siguiente como si ya hubiera empezado, con suscripciones recurrentes, cuotas de préstamos (pagos extra y adelanto de cuotas), ingresos y saldo después de pagar
 - **Historial:** todos los meses importados del Excel
 - **Ajustes:** preferencias de email/push + activar notificaciones del navegador
 
@@ -81,5 +82,6 @@ curl -H "Authorization: Bearer local-cron-secret" http://localhost:3000/api/cron
 
 - `scripts/import-excel.ts` — importación del Excel
 - `supabase/schema.sql` — tablas + RLS
-- `src/app/(app)` — dashboard, deudas, historial, ajustes
+- `src/app/(app)` — dashboard, deudas, proyección, historial, ajustes
+- `src/lib/projection.ts` — cálculo de la proyección mensual
 - `src/app/api/cron/reminders` — cron email + push

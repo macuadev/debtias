@@ -100,6 +100,20 @@ create table if not exists public.push_subscriptions (
   unique (user_id, endpoint)
 );
 
+-- Plan de proyección del mes siguiente (ingresos y cuotas extra)
+create table if not exists public.projection_plans (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  target_year integer not null,
+  target_month integer not null check (target_month between 1 and 12),
+  income_salary numeric(14,2),
+  income_extra numeric(14,2) not null default 0,
+  loans jsonb not null default '{}'::jsonb,
+  savings_monthly numeric(14,2) not null default 0,
+  spending_monthly numeric(14,2),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, target_year, target_month)
+);
+
 -- Log de notificaciones enviadas
 create table if not exists public.notification_log (
   id uuid primary key default gen_random_uuid(),
