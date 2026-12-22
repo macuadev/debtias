@@ -13,6 +13,8 @@ import {
   emptyProjectionPlan,
   nextYearMonth,
   projectNextMonth,
+  debtKey,
+  type HistorySpend,
   type ProjectionPlan,
 } from "@/lib/projection";
 import { getSessionUser } from "@/lib/auth/session";
@@ -142,15 +144,38 @@ export const supabaseStore = {
           incomeSalary: row.income_salary,
           incomeExtra: Number(row.income_extra || 0),
           loans: row.loans || {},
+          savingsMonthly: Number(row.savings_monthly || 0),
+          spendingMonthly: row.spending_monthly == null ? null : Number(row.spending_monthly),
         }
       : emptyProjectionPlan(target.year, target.month);
+
+    const { data: priorMonths } = await admin
+      .from("months")
+      .select("id, year, month")
+      .eq("user_id", uid)
+      .or(`year.lt.${current.year},and(year.eq.${current.year},month.lt.${current.month})`);
+    const history: HistorySpend[] = [];
+    for (const month of priorMonths || []) {
+      const { data: rows } = await admin.from("month_items").select("*").eq("month_id", month.id);
+      for (const item of (rows || []) as MonthItem[]) {
+        history.push({
+          year: month.year,
+          month: month.month,
+          debtKey: debtKey(item),
+          name: item.name,
+          monthlyAmount: Number(item.monthly_amount) || 0,
+          paidAmount: Number(item.paid_amount) || 0,
+        });
+      }
+    }
 
     return {
       currentMonth,
       currentItems,
       nextMonth,
       plan,
-      projection: projectNextMonth({ currentMonth, currentItems, nextMonth, plan }),
+      history,
+      projection: projectNextMonth({ currentMonth, currentItems, nextMonth, plan, history }),
     };
   },
 
@@ -165,6 +190,8 @@ export const supabaseStore = {
         income_salary: plan.incomeSalary,
         income_extra: plan.incomeExtra,
         loans: plan.loans,
+        savings_monthly: plan.savingsMonthly ?? 0,
+        spending_monthly: plan.spendingMonthly ?? null,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id,target_year,target_month" },

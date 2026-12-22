@@ -149,5 +149,106 @@ describe("projectNextMonth", () => {
     assert.equal(projection.leftover, 9_520_000);
     assert.equal(projection.decemberContext, true);
     assert.equal(projection.currentMonthPaid, true);
+    assert.equal(projection.canShowNextMonth, true);
+    assert.equal(projection.currentMonthBalance, 0);
+  });
+
+  it("no muestra enero si diciembre todavía tiene saldo", () => {
+    const projection = projectNextMonth({
+      currentMonth: month({ still_to_pay: 45_000 }),
+      currentItems: [
+        item({
+          name: "Spotify",
+          kind: "subscription",
+          monthly_amount: 45_000,
+          paid_amount: 0,
+          remaining_amount: 45_000,
+          total_amount: 45_000,
+        }),
+      ],
+      nextMonth: null,
+      plan: emptyProjectionPlan(2027, 1),
+    });
+    assert.equal(projection.canShowNextMonth, false);
+    assert.equal(projection.currentMonthBalance, 45_000);
+    assert.equal(projection.items.length, 0);
+    assert.equal(projection.toAllocate, 0);
+    assert.equal(projection.outlook.months.length, 0);
+  });
+
+  it("proyecta cuotas fijas mes a mes y tarjetas variables por promedio", () => {
+    const projection = projectNextMonth({
+      currentMonth: month(),
+      currentItems: [
+        item({
+          name: "Prestamo GNB",
+          kind: "loan",
+          total_amount: 3_200_000,
+          monthly_amount: 400_000,
+          paid_amount: 400_000,
+          remaining_amount: 0,
+          next_month_balance: 2_800_000,
+          months_remaining: 8,
+        }),
+        item({
+          name: "TC ITAU",
+          kind: "card",
+          total_amount: 4_500_000,
+          monthly_amount: 1_200_000,
+          paid_amount: 1_200_000,
+          remaining_amount: 0,
+          next_month_balance: 3_300_000,
+        }),
+      ],
+      nextMonth: null,
+      plan: emptyProjectionPlan(2027, 1),
+      history: [
+        { year: 2026, month: 10, debtKey: "TC ITAU", name: "TC ITAU", monthlyAmount: 900_000, paidAmount: 900_000 },
+        { year: 2026, month: 11, debtKey: "TC ITAU", name: "TC ITAU", monthlyAmount: 1_500_000, paidAmount: 1_500_000 },
+        { year: 2026, month: 12, debtKey: "TC ITAU", name: "TC ITAU", monthlyAmount: 1_200_000, paidAmount: 1_200_000 },
+      ],
+      horizon: 4,
+    });
+    assert.equal(projection.outlook.months.length, 4);
+    const loanMonths = projection.outlook.months.map(
+      (entry) => entry.items.find((row) => row.name === "Prestamo GNB")?.amount,
+    );
+    assert.deepEqual(loanMonths, [400_000, 400_000, 400_000, 400_000]);
+    const card = projection.outlook.months[0].items.find((row) => row.name === "TC ITAU");
+    assert.equal(card?.mode, "average");
+    assert.equal(card?.amount, 1_200_000);
+    assert.equal(projection.items.find((row) => row.name === "TC ITAU")?.monthlyAmount, 1_200_000);
+    assert.ok(projection.outlook.horizonTotal > projection.toAllocate);
+  });
+
+  it("reparte el sobrante entre ahorro y gastos si se paga todo a tiempo", () => {
+    const projection = projectNextMonth({
+      currentMonth: month({ salary: 9_500_000 }),
+      currentItems: [
+        item({
+          name: "Internet",
+          kind: "subscription",
+          monthly_amount: 180_000,
+          paid_amount: 180_000,
+          remaining_amount: 0,
+        }),
+      ],
+      nextMonth: month({ year: 2027, month: 1, salary: 1_180_000 }),
+      plan: {
+        ...emptyProjectionPlan(2027, 1),
+        incomeSalary: 1_180_000,
+        savingsMonthly: 300_000,
+        spendingMonthly: null,
+      },
+      horizon: 3,
+    });
+    assert.equal(projection.cashPlan.length, 3);
+    assert.equal(projection.outlook.months[2].items[0]?.name, "Internet");
+    const january = projection.cashPlan[0];
+    assert.equal(january.debts, 180_000);
+    assert.equal(january.leftover, 1_000_000);
+    assert.equal(january.savings, 300_000);
+    assert.equal(january.spending, 700_000);
+    assert.equal(january.unallocated, 0);
   });
 });

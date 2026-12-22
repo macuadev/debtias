@@ -29,10 +29,9 @@ type SeedItem = {
 };
 
 async function main() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const next = month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
+  const year = 2026;
+  const month = 12;
+  const next = { year: 2027, month: 1 };
   const ym = `${year}-${String(month).padStart(2, "0")}`;
   const nextYm = `${next.year}-${String(next.month).padStart(2, "0")}`;
 
@@ -148,8 +147,53 @@ async function main() {
     });
   }
 
-  const salary = month === 12 ? 18_000_000 : 9_500_000;
+  const salary = 18_000_000;
   const totals = recalculateMonthTotals(salary, items);
+  if (totals.still_to_pay !== 0 || items.some((item) => item.remaining_amount !== 0 || item.paid_amount < item.monthly_amount)) {
+    throw new Error("El seed de diciembre tiene que quedar completamente pagado, con saldo cero.");
+  }
+
+  const historyMonths = [
+    { year: 2026, month: 10, card: 900_000 },
+    { year: 2026, month: 11, card: 1_100_000 },
+  ];
+  const historyMonthRows: AppDatabase["months"] = [];
+  const historyItems: MonthItem[] = [];
+  const cardDebt = debts.find((debt) => debt.name === "TC ITAU");
+  for (const entry of historyMonths) {
+    const id = uid();
+    const cardItem: MonthItem = {
+      id: uid(),
+      user_id: USER_ID,
+      month_id: id,
+      debt_id: cardDebt?.id ?? null,
+      name: "TC ITAU",
+      kind: "card",
+      is_subscription: false,
+      total_amount: 4_500_000,
+      monthly_amount: entry.card,
+      paid_amount: entry.card,
+      remaining_amount: 0,
+      next_month_balance: 3_300_000,
+      months_remaining: null,
+      emission_date: null,
+      due_date: `${entry.year}-${String(entry.month).padStart(2, "0")}-12`,
+      next_due_date: null,
+    };
+    const totalsHistory = recalculateMonthTotals(9_500_000, [cardItem]);
+    historyMonthRows.push({
+      id,
+      user_id: USER_ID,
+      year: entry.year,
+      month: entry.month,
+      salary: 9_500_000,
+      spent: totalsHistory.spent,
+      still_to_pay: 0,
+      net_total: totalsHistory.net_total,
+      notes: "Historial para promedio de tarjeta",
+    });
+    historyItems.push(cardItem);
+  }
 
   const db: AppDatabase = {
     profiles: [{ id: USER_ID, email: "mauri@local", display_name: "Mauri" }],
@@ -162,6 +206,7 @@ async function main() {
     }],
     debts,
     months: [
+      ...historyMonthRows,
       {
         id: monthId,
         user_id: USER_ID,
@@ -171,10 +216,10 @@ async function main() {
         spent: totals.spent,
         still_to_pay: totals.still_to_pay,
         net_total: totals.net_total,
-        notes: month === 12 ? "Diciembre con aguinaldo y sueldo" : "Mes de demostración",
+        notes: "Diciembre 2026 cerrado: todas las deudas pagadas, saldo cero",
       },
     ],
-    month_items: items,
+    month_items: [...historyItems, ...items],
     payments,
     push_subscriptions: [],
     projection_plans: [],
@@ -183,7 +228,7 @@ async function main() {
 
   await fs.mkdir(path.dirname(OUT_PATH), { recursive: true });
   await fs.writeFile(OUT_PATH, JSON.stringify(db, null, 2), "utf8");
-  console.log(`Demo guardada en ${OUT_PATH} para ${month}/${year}`);
+  console.log(`Demo guardada en ${OUT_PATH} para diciembre ${year}, saldo ${totals.still_to_pay}`);
 }
 
 main().catch((err) => {

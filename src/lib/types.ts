@@ -88,6 +88,8 @@ export type ProjectionPlanRecord = {
   income_salary: number | null;
   income_extra: number;
   loans: Record<string, ProjectionLoanPlan>;
+  savings_monthly: number;
+  spending_monthly: number | null;
 };
 
 export type AppDatabase = {

@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Month, MonthItem } from "@/lib/types";
 import { BankIcon } from "@/lib/bank-icons";
-import { formatAmount, formatDate, formatGs, maskAmountInput, parseAmount } from "@/lib/money";
+import { formatAmount, formatDate, formatGs, maskAmountInput, monthLabel, parseAmount } from "@/lib/money";
 import {
   projectNextMonth,
+  type HistorySpend,
   type ProjectionPlan,
 } from "@/lib/projection";
 import { StatCard } from "@/components/StatCard";
@@ -71,11 +72,13 @@ export function ProjectionPlanner({
   currentItems,
   nextMonth,
   initialPlan,
+  history,
 }: {
   currentMonth: Month | null;
   currentItems: MonthItem[];
   nextMonth: Month | null;
   initialPlan: ProjectionPlan;
+  history: HistorySpend[];
 }) {
   const router = useRouter();
   const [plan, setPlan] = useState<ProjectionPlan>(initialPlan);
@@ -85,6 +88,11 @@ export function ProjectionPlanner({
   const [extraInput, setExtraInput] = useState(formatAmount(initialPlan.incomeExtra || 0));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [horizon, setHorizon] = useState(4);
+  const [savingsInput, setSavingsInput] = useState(formatAmount(initialPlan.savingsMonthly || 0));
+  const [spendingInput, setSpendingInput] = useState(
+    initialPlan.spendingMonthly == null ? "" : formatAmount(initialPlan.spendingMonthly),
+  );
 
   const projection = useMemo(
     () =>
@@ -96,9 +104,13 @@ export function ProjectionPlanner({
           ...plan,
           incomeSalary: parseAmount(salaryInput),
           incomeExtra: parseAmount(extraInput),
+          savingsMonthly: parseAmount(savingsInput),
+          spendingMonthly: spendingInput ? parseAmount(spendingInput) : null,
         },
+        history,
+        horizon,
       }),
-    [currentMonth, currentItems, nextMonth, plan, salaryInput, extraInput],
+    [currentMonth, currentItems, nextMonth, plan, salaryInput, extraInput, savingsInput, spendingInput, history, horizon],
   );
 
   function loanPlan(key: string) {
@@ -110,7 +122,7 @@ export function ProjectionPlanner({
       ...prev,
       loans: {
         ...prev.loans,
-        [key]: { ...loanPlan(key), ...patch },
+        [key]: { ...(prev.loans[key] ?? { extraInstallments: 0, customAmount: null }), ...patch },
       },
     }));
   }
@@ -122,6 +134,8 @@ export function ProjectionPlanner({
       ...plan,
       incomeSalary: parseAmount(salaryInput),
       incomeExtra: parseAmount(extraInput),
+      savingsMonthly: parseAmount(savingsInput),
+      spendingMonthly: spendingInput ? parseAmount(spendingInput) : null,
     };
     const res = await fetch("/api/projection", {
       method: "PUT",
@@ -305,6 +319,137 @@ export function ProjectionPlanner({
                 })}
               </tbody>
             </table>
+          </section>
+
+          <section className="space-y-3 rounded-2xl bg-[var(--panel)]/80 p-4 ring-1 ring-white/10">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="font-[family-name:var(--font-display)] text-xl">Outlook de varios meses</h2>
+                <p className="mt-1 text-sm text-[var(--muted)]">
+                  Cuotas fijas mes a mes y tarjetas sin cuota fija por promedio de gasto reciente.
+                  Total del período: {formatGs(projection.outlook.horizonTotal)}.
+                </p>
+              </div>
+              <label className="text-sm text-[var(--muted)]">
+                Meses
+                <select
+                  className="mt-1 block rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[var(--ink)]"
+                  value={horizon}
+                  onChange={(e) => setHorizon(Number(e.target.value))}
+                >
+                  <option value={3}>3 meses</option>
+                  <option value={4}>4 meses</option>
+                </select>
+              </label>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-left text-sm">
+                <thead className="text-[var(--muted)]">
+                  <tr>
+                    <th className="px-2 py-2 font-medium">Deuda</th>
+                    {projection.outlook.months.map((entry) => (
+                      <th key={`${entry.year}-${entry.month}`} className="px-2 py-2 font-medium">
+                        {monthLabel(entry.year, entry.month)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {projection.items.map((item) => (
+                    <tr key={item.debtKey} className="border-t border-white/5">
+                      <td className="px-2 py-2">
+                        <span className="font-medium">{item.name}</span>
+                        <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                          {projection.outlook.months[0]?.items.find((row) => row.debtKey === item.debtKey)?.mode === "average"
+                            ? "Promedio"
+                            : "Cuota fija"}
+                        </span>
+                      </td>
+                      {projection.outlook.months.map((entry) => {
+                        const cell = entry.items.find((row) => row.debtKey === item.debtKey);
+                        return (
+                          <td key={`${item.debtKey}-${entry.year}-${entry.month}`} className="px-2 py-2">
+                            {cell ? formatGs(cell.amount) : "—"}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                  <tr className="border-t border-white/10 font-medium">
+                    <td className="px-2 py-2">Total del mes</td>
+                    {projection.outlook.months.map((entry) => (
+                      <td key={`total-${entry.year}-${entry.month}`} className="px-2 py-2">
+                        {formatGs(entry.total)}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="space-y-3 rounded-2xl bg-[var(--panel)]/80 p-4 ring-1 ring-white/10">
+            <div>
+              <h2 className="font-[family-name:var(--font-display)] text-xl">Si pagás todo a tiempo</h2>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                Sobra de cada mes después de pagar las deudas. De ese sobrante podés separar ahorro y
+                un presupuesto de gastos: transporte, combustible, comida, salidas, ropa.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm text-[var(--muted)]">
+                Ahorro mensual
+                <input
+                  inputMode="numeric"
+                  className="mt-1 block w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[var(--ink)]"
+                  value={savingsInput}
+                  onChange={(e) => setSavingsInput(maskAmountInput(e.target.value))}
+                  placeholder="ej. 300.000"
+                />
+              </label>
+              <label className="text-sm text-[var(--muted)]">
+                Presupuesto de gastos
+                <input
+                  inputMode="numeric"
+                  className="mt-1 block w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[var(--ink)]"
+                  value={spendingInput}
+                  onChange={(e) => setSpendingInput(maskAmountInput(e.target.value))}
+                  placeholder="Vacío = sobra menos ahorro"
+                />
+              </label>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-left text-sm">
+                <thead className="text-[var(--muted)]">
+                  <tr>
+                    <th className="px-2 py-2 font-medium">Mes</th>
+                    <th className="px-2 py-2 font-medium">Ingresos</th>
+                    <th className="px-2 py-2 font-medium">Deudas</th>
+                    <th className="px-2 py-2 font-medium">Sobra</th>
+                    <th className="px-2 py-2 font-medium">Ahorro</th>
+                    <th className="px-2 py-2 font-medium">Gastos</th>
+                    <th className="px-2 py-2 font-medium">Sin asignar</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {projection.cashPlan.map((row) => (
+                    <tr key={`${row.year}-${row.month}`} className="border-t border-white/5">
+                      <td className="px-2 py-2">{monthLabel(row.year, row.month)}</td>
+                      <td className="px-2 py-2">{formatGs(row.income)}</td>
+                      <td className="px-2 py-2">{formatGs(row.debts)}</td>
+                      <td className={`px-2 py-2 ${row.leftover >= 0 ? "text-[var(--ok)]" : "text-[var(--warn)]"}`}>
+                        {formatGs(row.leftover)}
+                      </td>
+                      <td className="px-2 py-2">{formatGs(row.savings)}</td>
+                      <td className="px-2 py-2">{formatGs(row.spending)}</td>
+                      <td className={`px-2 py-2 ${row.shortfall ? "text-[var(--warn)]" : ""}`}>
+                        {formatGs(row.unallocated)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </section>
         </>
       )}

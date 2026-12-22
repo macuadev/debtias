@@ -108,6 +108,8 @@ create table if not exists public.projection_plans (
   income_salary numeric(14,2),
   income_extra numeric(14,2) not null default 0,
   loans jsonb not null default '{}'::jsonb,
+  savings_monthly numeric(14,2) not null default 0,
+  spending_monthly numeric(14,2),
   updated_at timestamptz not null default now(),
   primary key (user_id, target_year, target_month)
 );

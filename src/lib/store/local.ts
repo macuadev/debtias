@@ -16,6 +16,8 @@ import {
   emptyProjectionPlan,
   nextYearMonth,
   projectNextMonth,
+  debtKey,
+  type HistorySpend,
   type ProjectionPlan,
 } from "@/lib/projection";
 import { uid } from "@/lib/id";
@@ -168,14 +170,31 @@ export const localStore = {
           incomeSalary: stored.income_salary,
           incomeExtra: stored.income_extra,
           loans: stored.loans || {},
+          savingsMonthly: Number(stored.savings_monthly || 0),
+          spendingMonthly: stored.spending_monthly == null ? null : Number(stored.spending_monthly),
         }
       : emptyProjectionPlan(target.year, target.month);
+    const history: HistorySpend[] = [];
+    for (const month of db.months) {
+      if (month.year > current.year || (month.year === current.year && month.month >= current.month)) continue;
+      for (const item of db.month_items.filter((row) => row.month_id === month.id)) {
+        history.push({
+          year: month.year,
+          month: month.month,
+          debtKey: debtKey(item),
+          name: item.name,
+          monthlyAmount: Number(item.monthly_amount) || 0,
+          paidAmount: Number(item.paid_amount) || 0,
+        });
+      }
+    }
     return {
       currentMonth,
       currentItems,
       nextMonth,
       plan,
-      projection: projectNextMonth({ currentMonth, currentItems, nextMonth, plan }),
+      history,
+      projection: projectNextMonth({ currentMonth, currentItems, nextMonth, plan, history }),
     };
   },
 
@@ -188,6 +207,8 @@ export const localStore = {
       income_salary: plan.incomeSalary,
       income_extra: plan.incomeExtra,
       loans: plan.loans,
+      savings_monthly: plan.savingsMonthly ?? 0,
+      spending_monthly: plan.spendingMonthly ?? null,
     };
     const idx = db.projection_plans.findIndex(
       (p) => p.target_year === plan.targetYear && p.target_month === plan.targetMonth,

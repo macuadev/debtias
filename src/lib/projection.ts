@@ -10,7 +10,9 @@ export type ProjectionPlan = {
   targetMonth: number;
   incomeSalary: number | null;
   incomeExtra: number;
-  loans: Record<string, LoanPlan>;
+    loans: Record<string, LoanPlan>;
+    savingsMonthly: number;
+    spendingMonthly: number | null;
 };
 
 export type ProjectedItem = {
@@ -46,7 +48,58 @@ export type MonthProjection = {
   leftover: number;
   items: ProjectedItem[];
   decemberContext: boolean;
+  currentMonthBalance: number;
+  canShowNextMonth: boolean;
+  outlook: MultiMonthOutlook;
+  cashPlan: MonthCashPlan[];
 };
+
+export type MonthCashPlan = {
+  year: number;
+  month: number;
+  income: number;
+  debts: number;
+  leftover: number;
+  savings: number;
+  spending: number;
+  unallocated: number;
+  shortfall: boolean;
+};
+
+export type HistorySpend = {
+  year: number;
+  month: number;
+  debtKey: string;
+  name: string;
+  monthlyAmount: number;
+  paidAmount: number;
+};
+
+export type OutlookMode = "fixed" | "average";
+
+export type OutlookDebtMonth = {
+  debtKey: string;
+  name: string;
+  kind: DebtKind;
+  amount: number;
+  mode: OutlookMode;
+  note: string;
+};
+
+export type OutlookMonth = {
+  year: number;
+  month: number;
+  total: number;
+  items: OutlookDebtMonth[];
+};
+
+export type MultiMonthOutlook = {
+  horizon: number;
+  months: OutlookMonth[];
+  horizonTotal: number;
+};
+
+export const DEFAULT_OUTLOOK_MONTHS = 4;
 
 export function nextYearMonth(year: number, month: number): { year: number; month: number } {
   return month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
@@ -67,6 +120,8 @@ export function emptyProjectionPlan(targetYear: number, targetMonth: number): Pr
     incomeSalary: null,
     incomeExtra: 0,
     loans: {},
+    savingsMonthly: 0,
+    spendingMonthly: null,
   };
 }
 
@@ -85,6 +140,23 @@ function isLoanLike(item: MonthItem): boolean {
 
 function settledThisMonth(item: MonthItem): boolean {
   return money(item.remaining_amount) <= 0 || money(item.paid_amount) >= money(item.monthly_amount);
+}
+
+export function currentMonthBalance(
+  month: Month | null,
+  items: MonthItem[],
+): number {
+  const fromItems = items.reduce((sum, item) => sum + Math.max(0, money(item.remaining_amount)), 0);
+  const fromMonth = month ? Math.max(0, money(month.still_to_pay)) : 0;
+  return Math.max(fromItems, fromMonth);
+}
+
+export function canShowNextMonth(month: Month | null, items: MonthItem[]): boolean {
+  if (!items.length) return false;
+  const unpaid = items.some(
+    (item) => money(item.remaining_amount) > 0 || money(item.paid_amount) < money(item.monthly_amount),
+  );
+  return !unpaid && currentMonthBalance(month, items) <= 0;
 }
 
 function pad(n: number): string {
@@ -257,11 +329,141 @@ function projectInstallment(
   };
 }
 
+function isRevolvingCard(item: MonthItem): boolean {
+  return item.kind === "card" && item.months_remaining == null;
+}
+
+function addMonths(year: number, month: number, offset: number): { year: number; month: number } {
+  const index = year * 12 + (month - 1) + offset;
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+}
+
+function recentAverage(
+  item: MonthItem,
+  history: HistorySpend[],
+  fallback: number,
+): number {
+  const key = debtKey(item);
+  const name = item.name.trim().toLowerCase();
+  const amounts = history
+    .filter((row) => row.debtKey === key || row.name.trim().toLowerCase() === name)
+    .sort((a, b) => a.year - b.year || a.month - b.month)
+    .slice(-3)
+    .map((row) => money(row.monthlyAmount) || money(row.paidAmount))
+    .filter((amount) => amount > 0);
+  if (!amounts.length) return fallback;
+  return Math.round(amounts.reduce((sum, amount) => sum + amount, 0) / amounts.length);
+}
+
+export function buildMultiMonthOutlook(input: {
+  currentItems: MonthItem[];
+  projected: ProjectedItem[];
+  history: HistorySpend[];
+  targetYear: number;
+  targetMonth: number;
+  horizon?: number;
+}): MultiMonthOutlook {
+  const horizon = Math.min(4, Math.max(3, input.horizon ?? DEFAULT_OUTLOOK_MONTHS));
+  const byKey = new Map(input.currentItems.map((item) => [debtKey(item), item]));
+  const state = new Map<string, { remaining: number; cuota: number; monthsLeft: number | null; mode: OutlookMode; name: string; kind: DebtKind }>();
+
+  for (const projected of input.projected) {
+    const source = byKey.get(projected.debtKey);
+    const revolving = source ? isRevolvingCard(source) : false;
+    const recurring = projected.isSubscription || projected.kind === "subscription" || revolving;
+    const average = source ? recentAverage(source, input.history, projected.baseMonthlyAmount || projected.monthlyAmount) : projected.monthlyAmount;
+    state.set(projected.debtKey, {
+      remaining: recurring ? Number.POSITIVE_INFINITY : projected.remainingBalance + projected.monthlyAmount,
+      cuota: revolving ? average : projected.monthlyAmount,
+      monthsLeft: recurring || projected.monthsRemaining == null ? null : projected.monthsRemaining + 1,
+      mode: revolving ? "average" : "fixed",
+      name: projected.name,
+      kind: projected.kind,
+    });
+  }
+
+  const months: OutlookMonth[] = [];
+  for (let offset = 0; offset < horizon; offset++) {
+    const when = addMonths(input.targetYear, input.targetMonth, offset);
+    const items: OutlookDebtMonth[] = [];
+    for (const [key, row] of state) {
+      if (row.mode === "fixed") {
+        if (row.monthsLeft != null && row.monthsLeft <= 0) continue;
+        if (row.remaining <= 0) continue;
+      }
+      const amount = row.mode === "average"
+        ? row.cuota
+        : Math.min(row.cuota, Number.isFinite(row.remaining) ? row.remaining : row.cuota);
+      if (amount <= 0) continue;
+      items.push({
+        debtKey: key,
+        name: row.name,
+        kind: row.kind,
+        amount,
+        mode: row.mode,
+        note: row.mode === "average"
+          ? "Aproximado: promedio de los últimos meses, porque la tarjeta no tiene cuota fija."
+          : "Cuota fija del cronograma conocido.",
+      });
+      if (row.mode === "fixed") {
+        row.remaining = Math.max(0, row.remaining - amount);
+        if (row.monthsLeft != null) row.monthsLeft -= 1;
+        if (row.remaining > 0) {
+          const projected = input.projected.find((item) => item.debtKey === key);
+          const follow = projected?.cuotaAfterPlan || projected?.baseMonthlyAmount || row.cuota;
+          row.cuota = Math.min(follow, row.remaining);
+        }
+      }
+    }
+    months.push({
+      year: when.year,
+      month: when.month,
+      total: items.reduce((sum, item) => sum + item.amount, 0),
+      items,
+    });
+  }
+
+  return {
+    horizon,
+    months,
+    horizonTotal: months.reduce((sum, month) => sum + month.total, 0),
+  };
+}
+
+export function buildCashPlan(
+  outlook: MultiMonthOutlook,
+  income: number,
+  savingsMonthly: number,
+  spendingMonthly: number | null,
+): MonthCashPlan[] {
+  return outlook.months.map((entry) => {
+    const leftover = income - entry.total;
+    const savings = Math.max(0, Math.round(savingsMonthly) || 0);
+    const spending = spendingMonthly == null
+      ? Math.max(0, leftover - savings)
+      : Math.max(0, Math.round(spendingMonthly) || 0);
+    const unallocated = leftover - savings - spending;
+    return {
+      year: entry.year,
+      month: entry.month,
+      income,
+      debts: entry.total,
+      leftover,
+      savings,
+      spending,
+      unallocated,
+      shortfall: leftover < 0 || unallocated < 0,
+    };
+  });
+}
+
 export function projectNextMonth(input: {
   currentMonth: Month | null;
   currentItems: MonthItem[];
   nextMonth: Month | null;
   plan: ProjectionPlan;
+  history?: HistorySpend[];
+  horizon?: number;
   now?: Date;
 }): MonthProjection {
   const now = input.now ?? new Date();
@@ -271,10 +473,12 @@ export function projectNextMonth(input: {
   const target = nextYearMonth(current.year, current.month);
   const items = input.currentItems;
   const currentStillToPay = items.reduce((sum, item) => sum + Math.max(0, money(item.remaining_amount)), 0);
-  const currentMonthPaid = items.length > 0 && currentStillToPay <= 0;
+  const balance = currentMonthBalance(input.currentMonth, items);
+  const ready = canShowNextMonth(input.currentMonth, items);
+  const currentMonthPaid = ready;
 
   const projected: ProjectedItem[] = [];
-  for (const item of items) {
+  if (ready) for (const item of items) {
     if (isSubscription(item)) {
       const row = projectSubscription(item, target.year, target.month);
       if (row) projected.push(row);
@@ -283,6 +487,18 @@ export function projectNextMonth(input: {
     if (item.kind === "card" || isLoanLike(item) || item.kind === "other" || item.kind === "loan") {
       const row = projectInstallment(item, input.plan.loans[debtKey(item)], target.year, target.month);
       if (row) projected.push(row);
+    }
+  }
+
+  if (ready) {
+    for (const row of projected) {
+      const source = items.find((item) => debtKey(item) === row.debtKey);
+      if (!source || !isRevolvingCard(source)) continue;
+      const average = recentAverage(source, input.history ?? [], row.monthlyAmount);
+      row.monthlyAmount = average;
+      row.baseMonthlyAmount = average;
+      row.cuotaAfterPlan = average;
+      row.note = "Aproximado: promedio de gasto reciente, porque esta tarjeta no tiene cuota fija.";
     }
   }
 
@@ -296,6 +512,17 @@ export function projectNextMonth(input: {
   const incomeTotal = incomeSalary + incomeExtra;
   const toAllocate = projected.reduce((sum, item) => sum + money(item.monthlyAmount), 0);
   const debtsTotal = projected.reduce((sum, item) => sum + money(item.totalAmount), 0);
+
+  const outlook = ready
+    ? buildMultiMonthOutlook({
+        currentItems: items,
+        projected,
+        history: input.history ?? [],
+        targetYear: target.year,
+        targetMonth: target.month,
+        horizon: input.horizon,
+      })
+    : { horizon: DEFAULT_OUTLOOK_MONTHS, months: [], horizonTotal: 0 };
 
   return {
     currentYear: current.year,
@@ -312,5 +539,16 @@ export function projectNextMonth(input: {
     leftover: incomeTotal - toAllocate,
     items: projected,
     decemberContext: current.month === 12,
+    currentMonthBalance: balance,
+    canShowNextMonth: ready,
+    outlook,
+    cashPlan: ready
+      ? buildCashPlan(
+          outlook,
+          incomeTotal,
+          input.plan.savingsMonthly ?? 0,
+          input.plan.spendingMonthly ?? null,
+        )
+      : [],
   };
 }

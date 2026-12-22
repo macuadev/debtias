@@ -36,8 +36,11 @@ export default async function DashboardPage() {
         </section>
       ) : (
         <section className="rounded-2xl bg-[var(--panel)]/80 p-4 ring-1 ring-white/10">
-          <Link href="/proyeccion" className="text-sm text-[var(--ok)] underline">
-            Ver proyección del próximo mes
+          <p className="text-sm text-[var(--muted)]">
+            El mes siguiente se proyecta cuando el mes actual queda en saldo cero.
+          </p>
+          <Link href="/proyeccion" className="mt-2 inline-block text-sm text-[var(--ok)] underline">
+            Ver si ya se puede proyectar
           </Link>
         </section>
       )}
