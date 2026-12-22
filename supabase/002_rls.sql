@@ -12,6 +12,16 @@ alter table public.payments enable row level security;
 alter table public.push_subscriptions enable row level security;
 alter table public.notification_log enable row level security;
 
+do $$
+begin
+  if to_regclass('public.projection_plans') is not null then
+    alter table public.projection_plans enable row level security;
+    drop policy if exists "projection_plans_own" on public.projection_plans;
+    create policy "projection_plans_own" on public.projection_plans
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
+
 drop policy if exists "profiles_own" on public.profiles;
 create policy "profiles_own" on public.profiles
   for all using (auth.uid() = id) with check (auth.uid() = id);

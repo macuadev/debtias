@@ -4,6 +4,7 @@ Ejecutá estos archivos en el **SQL Editor** de tu proyecto Supabase (en este or
 
 1. [`001_schema.sql`](./001_schema.sql) — tablas e índices  
 2. [`002_rls.sql`](./002_rls.sql) — políticas RLS + trigger de usuario nuevo  
+3. [`005_projection.sql`](./005_projection.sql) — plan de proyección del mes siguiente (si la base ya existía)  
 
 ## Pasos
 

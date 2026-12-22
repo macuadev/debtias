@@ -7,9 +7,17 @@ import type {
   MonthItem,
   NotificationPrefs,
   Payment,
+  ProjectionPlanRecord,
   PushSubscriptionRecord,
 } from "@/lib/types";
 import { monthLabel, recalculateMonthTotals } from "@/lib/money";
+import {
+  currentYearMonth,
+  emptyProjectionPlan,
+  nextYearMonth,
+  projectNextMonth,
+  type ProjectionPlan,
+} from "@/lib/projection";
 import { uid } from "@/lib/id";
 
 const DATA_DIR = path.join(process.cwd(), "data");
@@ -32,6 +40,7 @@ function emptyDb(): AppDatabase {
     month_items: [],
     payments: [],
     push_subscriptions: [],
+    projection_plans: [],
     notification_log: [],
   };
 }
@@ -40,7 +49,9 @@ async function ensureDb(): Promise<AppDatabase> {
   await fs.mkdir(DATA_DIR, { recursive: true });
   try {
     const raw = await fs.readFile(DB_PATH, "utf8");
-    return JSON.parse(raw) as AppDatabase;
+    const db = JSON.parse(raw) as AppDatabase;
+    if (!Array.isArray(db.projection_plans)) db.projection_plans = [];
+    return db;
   } catch {
     const db = emptyDb();
     await fs.writeFile(DB_PATH, JSON.stringify(db, null, 2), "utf8");
@@ -51,10 +62,6 @@ async function ensureDb(): Promise<AppDatabase> {
 async function saveDb(db: AppDatabase): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.writeFile(DB_PATH, JSON.stringify(db, null, 2), "utf8");
-}
-
-function currentYearMonth(now = new Date()) {
-  return { year: now.getFullYear(), month: now.getMonth() + 1 };
 }
 
 function getOrCreateMonth(db: AppDatabase, year: number, month: number): Month {
@@ -140,6 +147,58 @@ export const localStore = {
     const m = db.months.find((x) => x.year === year && x.month === month) ?? null;
     const items = m ? db.month_items.filter((i) => i.month_id === m.id) : [];
     return { month: m, items };
+  },
+
+  async getProjection(ref?: { year: number; month: number }) {
+    const db = await ensureDb();
+    const current = ref ?? currentYearMonth();
+    const target = nextYearMonth(current.year, current.month);
+    const currentMonth = db.months.find((x) => x.year === current.year && x.month === current.month) ?? null;
+    const currentItems = currentMonth
+      ? db.month_items.filter((i) => i.month_id === currentMonth.id)
+      : [];
+    const nextMonth = db.months.find((x) => x.year === target.year && x.month === target.month) ?? null;
+    const stored = db.projection_plans.find(
+      (p) => p.target_year === target.year && p.target_month === target.month,
+    );
+    const plan: ProjectionPlan = stored
+      ? {
+          targetYear: stored.target_year,
+          targetMonth: stored.target_month,
+          incomeSalary: stored.income_salary,
+          incomeExtra: stored.income_extra,
+          loans: stored.loans || {},
+        }
+      : emptyProjectionPlan(target.year, target.month);
+    return {
+      currentMonth,
+      currentItems,
+      nextMonth,
+      plan,
+      projection: projectNextMonth({ currentMonth, currentItems, nextMonth, plan }),
+    };
+  },
+
+  async saveProjectionPlan(plan: ProjectionPlan) {
+    const db = await ensureDb();
+    const record: ProjectionPlanRecord = {
+      user_id: LOCAL_USER_ID,
+      target_year: plan.targetYear,
+      target_month: plan.targetMonth,
+      income_salary: plan.incomeSalary,
+      income_extra: plan.incomeExtra,
+      loans: plan.loans,
+    };
+    const idx = db.projection_plans.findIndex(
+      (p) => p.target_year === plan.targetYear && p.target_month === plan.targetMonth,
+    );
+    if (idx >= 0) db.projection_plans[idx] = record;
+    else db.projection_plans.push(record);
+    await saveDb(db);
+    return this.getProjection({
+      year: plan.targetMonth === 1 ? plan.targetYear - 1 : plan.targetYear,
+      month: plan.targetMonth === 1 ? 12 : plan.targetMonth - 1,
+    });
   },
 
   async updateSalary(year: number, month: number, salary: number) {

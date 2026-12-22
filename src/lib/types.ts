@@ -76,6 +76,20 @@ export type PushSubscriptionRecord = {
   auth: string;
 };
 
+export type ProjectionLoanPlan = {
+  extraInstallments: number;
+  customAmount: number | null;
+};
+
+export type ProjectionPlanRecord = {
+  user_id: string;
+  target_year: number;
+  target_month: number;
+  income_salary: number | null;
+  income_extra: number;
+  loans: Record<string, ProjectionLoanPlan>;
+};
+
 export type AppDatabase = {
   profiles: Profile[];
   notification_prefs: NotificationPrefs[];
@@ -84,6 +98,7 @@ export type AppDatabase = {
   month_items: MonthItem[];
   payments: Payment[];
   push_subscriptions: PushSubscriptionRecord[];
+  projection_plans: ProjectionPlanRecord[];
   notification_log: {
     id: string;
     user_id: string;

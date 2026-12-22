@@ -205,6 +205,7 @@ async function main() {
     month_items: [],
     payments: [],
     push_subscriptions: [],
+    projection_plans: [],
     notification_log: [],
   };
 

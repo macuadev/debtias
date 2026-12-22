@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 const links = [
   { href: "/", label: "Dashboard" },
   { href: "/deudas", label: "Deudas" },
+  { href: "/proyeccion", label: "Proyección" },
   { href: "/historial", label: "Historial" },
   { href: "/ajustes", label: "Ajustes" },
 ];
@@ -22,7 +23,7 @@ export function AppNav() {
 
   return (
     <header className="border-b border-[var(--line)] bg-[var(--panel)]/90 backdrop-blur sticky top-0 z-20">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <Link href="/" className="font-[family-name:var(--font-display)] text-xl tracking-tight text-[var(--ink)]">
           Debtia
         </Link>
