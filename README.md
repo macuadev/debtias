@@ -1,5 +1,7 @@
 # Debtia
 
+Este repositorio (`macuadev/debtias`) es el duplicado anterior. El proyecto canónico se llama **Debtia** y vive en [macuadev/debtia](https://github.com/macuadev/debtia). La app en producción es Debtia, publicada en [https://debtias.vercel.app](https://debtias.vercel.app).
+
 Dashboard privado para controlar deudas, tarjetas, cuotas y gastos del mes. Importa tu Excel `Deudas Mauri.xlsx`, permite registrar pagos y envía recordatorios por **email** y **push** (PWA).
 
 ## Stack
